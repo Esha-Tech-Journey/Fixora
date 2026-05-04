@@ -1,0 +1,47 @@
+[flake8]
+max-line-length = 120
+exclude =
+	.git,
+	__pycache__,
+	*/migrations/*,
+	*/settings/*,
+	.venv,
+	venv,
+	env,
+	.tox,
+	build,
+	dist,
+	*.egg-info,
+	htmlcov,
+	.pytest_cache,
+	node_modules
+
+ignore =
+	# Whitespace before ':' (Black compatibility)
+	E203,
+	# Line too long (handled by max-line-length)
+	E501,
+	# Line break before binary operator (Black compatibility)
+	W503,
+	# Line break after binary operator
+	W504,
+
+per-file-ignores =
+	__init__.py:F401,F403
+	*/tests/*:F401,F403,F811
+	conftest.py:F401,F403
+
+max-complexity = 10
+
+# Docstring settings
+docstring-convention = google
+
+# Import order
+import-order-style = google
+application-import-names = accounts,comments,common,config,issues
+
+# Formatting
+format = default
+show-source = True
+statistics = True
+count = True

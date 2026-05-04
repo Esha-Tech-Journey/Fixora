@@ -1,0 +1,486 @@
+{
+  "info": {
+    "name": "Fixora Issue Tracker",
+    "description": "All 14 API endpoints for Fixora demo",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Accounts",
+      "item": [
+        {
+          "name": "1.1 Register User",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"new_demo_user\",\n  \"email\": \"newdemo@example.com\",\n  \"password\": \"DemoPass@123\",\n  \"password_confirm\": \"DemoPass@123\",\n  \"first_name\": \"John\",\n  \"last_name\": \"Doe\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/accounts/register/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "accounts", "register", ""]
+            },
+            "description": "Register a new user. No auth required."
+          }
+        },
+        {
+          "name": "1.2 Login (sayan)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.access) {",
+                  "    pm.collectionVariables.set('token', jsonData.access);",
+                  "    console.log('Token saved!');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"sayan\",\n  \"password\": \"sayan@123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/accounts/login/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "accounts", "login", ""]
+            },
+            "description": "Login as sayan. Token auto-saved for other requests."
+          }
+        },
+        {
+          "name": "1.3 Login (demo_user)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.access) {",
+                  "    pm.collectionVariables.set('token', jsonData.access);",
+                  "    console.log('Token saved!');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"demo_user\",\n  \"password\": \"Demo@1234\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/accounts/login/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "accounts", "login", ""]
+            },
+            "description": "Login as demo_user. Token auto-saved."
+          }
+        },
+        {
+          "name": "1.4 Get Current User",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/me/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "accounts", "me", ""]
+            },
+            "description": "Get logged-in user profile. Requires token."
+          }
+        },
+        {
+          "name": "1.5 List All Users",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/accounts/users/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "accounts", "users", ""]
+            },
+            "description": "List all users for assignee dropdown."
+          }
+        },
+        {
+          "name": "1.6 Refresh Token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"PASTE_REFRESH_TOKEN_HERE\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/accounts/token/refresh/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "accounts", "token", "refresh", ""]
+            },
+            "description": "Refresh expired access token."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Issues",
+      "item": [
+        {
+          "name": "2.1 Create Issue (no assignee)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Payment page not responding\",\n  \"description\": \"Users report payment page takes too long to load on mobile\",\n  \"priority\": \"HIGH\",\n  \"status\": \"TO_DO\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/issues/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "issues", ""]
+            },
+            "description": "Create issue. Reporter auto-assigned from token."
+          }
+        },
+        {
+          "name": "2.2 Create Issue (with assignee)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Database connection timeout\",\n  \"description\": \"Production DB timeouts during peak hours\",\n  \"priority\": \"MEDIUM\",\n  \"status\": \"TO_DO\",\n  \"assignee\": 2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/issues/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "issues", ""]
+            },
+            "description": "Create issue with assignee. Change assignee ID as needed."
+          }
+        },
+        {
+          "name": "2.3 List All Issues",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/issues/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "issues", ""]
+            },
+            "description": "List all issues (paginated)."
+          }
+        },
+        {
+          "name": "2.4 Filter by Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/issues/?status=TO_DO",
+              "host": ["{{base_url}}"],
+              "path": ["api", "issues", ""],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "TO_DO"
+                }
+              ]
+            },
+            "description": "Filter issues by status. Values: TO_DO, IN_PROGRESS, RESOLVED, CANCELED"
+          }
+        },
+        {
+          "name": "2.5 Filter by Priority",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/issues/?priority=HIGH",
+              "host": ["{{base_url}}"],
+              "path": ["api", "issues", ""],
+              "query": [
+                {
+                  "key": "priority",
+                  "value": "HIGH"
+                }
+              ]
+            },
+            "description": "Filter issues by priority. Values: HIGH, MEDIUM, LOW"
+          }
+        },
+        {
+          "name": "2.6 Filter by Assignee",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/issues/?assignee=2",
+              "host": ["{{base_url}}"],
+              "path": ["api", "issues", ""],
+              "query": [
+                {
+                  "key": "assignee",
+                  "value": "2"
+                }
+              ]
+            },
+            "description": "Filter by assignee user ID."
+          }
+        },
+        {
+          "name": "2.7 Get Single Issue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/issues/1/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "issues", "1", ""]
+            },
+            "description": "Get issue by ID. Change 1 to actual ID."
+          }
+        },
+        {
+          "name": "2.8 Update Issue (PATCH - status)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_PROGRESS\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/issues/1/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "issues", "1", ""]
+            },
+            "description": "Partial update. Only reporter or assignee can update."
+          }
+        },
+        {
+          "name": "2.9 Assign Issue (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignee\": 2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/issues/1/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "issues", "1", ""]
+            },
+            "description": "Assign issue to user. Change assignee ID and issue ID."
+          }
+        },
+        {
+          "name": "2.10 Delete Issue (Soft Delete)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/issues/1/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "issues", "1", ""]
+            },
+            "description": "Soft delete. Issue stays in DB but hidden from queries."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Comments",
+      "item": [
+        {
+          "name": "3.1 Create Comment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"issue_id\": 1,\n  \"text\": \"I have started investigating this issue. Looks like a CSS loading problem.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/comments/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "comments", ""]
+            },
+            "description": "Create comment on issue. Author auto-assigned from token."
+          }
+        },
+        {
+          "name": "3.2 List Comments by Issue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/comments/?issue_id=1",
+              "host": ["{{base_url}}"],
+              "path": ["api", "comments", ""],
+              "query": [
+                {
+                  "key": "issue_id",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "List all comments for an issue. issue_id is required."
+          }
+        },
+        {
+          "name": "3.3 Get Single Comment",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/comments/1/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "comments", "1", ""]
+            },
+            "description": "Get comment by ID. READ-ONLY. No edit/delete allowed."
+          }
+        }
+      ]
+    }
+  ]
+}

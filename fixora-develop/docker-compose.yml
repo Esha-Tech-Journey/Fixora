@@ -1,0 +1,151 @@
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: fixora-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fixora}
+      POSTGRES_USER: ${POSTGRES_USER:-fixora_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fixora_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fixora_user} -d ${POSTGRES_DB:-fixora}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fixora_network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fixora-backend
+    restart: unless-stopped
+    command: >
+      sh -c "python manage.py migrate &&
+      python manage.py runserver 0.0.0.0:8000"
+    env_file:
+      - backend/.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-fixora}
+      DB_USER: ${POSTGRES_USER:-fixora_user}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-fixora_password}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-fixora_user}:${POSTGRES_PASSWORD:-fixora_password}@db:5432/${POSTGRES_DB:-fixora}
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - fixora_network
+
+  frontend:
+    image: node:20-alpine
+    container_name: fixora-frontend
+    restart: unless-stopped
+    working_dir: /app
+    command: >
+      sh -c "if [ -f package.json ]; then
+      npm install && npm run dev -- --host 0.0.0.0 --port 3000;
+      else
+      echo 'Frontend app not initialized yet.' && tail -f /dev/null;
+      fi"
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000
+    volumes:
+      - ./frontend:/app
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    profiles:
+      - frontend
+    networks:
+      - fixora_network
+
+  backend-prod:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fixora-backend-prod
+    restart: unless-stopped
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+      python manage.py collectstatic --noinput &&
+      gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 120"
+    env_file:
+      - backend/.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-fixora}
+      DB_USER: ${POSTGRES_USER:-fixora_user}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-fixora_password}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3001}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:3001}
+      SECURE_SSL_REDIRECT: ${SECURE_SSL_REDIRECT:-false}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-fixora_user}:${POSTGRES_PASSWORD:-fixora_password}@db:5432/${POSTGRES_DB:-fixora}
+    ports:
+      - "8001:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles:
+      - prod
+      - backend-prod
+    networks:
+      - fixora_network
+
+  frontend-prod:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+    container_name: fixora-frontend-prod
+    restart: unless-stopped
+    ports:
+      - "3001:80"
+    depends_on:
+      - backend-prod
+    profiles:
+      - prod
+      - frontend-prod
+    networks:
+      - fixora_network
+
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: fixora-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@fixora.local}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin123}
+    ports:
+      - "5050:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles:
+      - tools
+    networks:
+      - fixora_network
+
+volumes:
+  postgres_data:
+
+networks:
+  fixora_network:
+    driver: bridge

@@ -1,0 +1,351 @@
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH == "develop"
+
+stages:
+  - quality
+  - test
+  - security
+  - build
+  - deploy
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  PYTHONUNBUFFERED: "1"
+  POSTGRES_DB: "fixora_ci"
+  POSTGRES_USER: "fixora_ci_user"
+  POSTGRES_PASSWORD: "fixora_ci_password"
+  SECRET_KEY: "gitlab-ci-secret-key-very-long-for-jwt-signing-1234567890"
+  THROTTLE_LOGIN_RATE: "1000/minute"
+  THROTTLE_CREATE_RATE: "1000/minute"
+  DB_NAME: "$POSTGRES_DB"
+  DB_USER: "$POSTGRES_USER"
+  DB_PASSWORD: "$POSTGRES_PASSWORD"
+  DB_HOST: "postgres"
+  DB_PORT: "5432"
+  DJANGO_SETTINGS_MODULE: "config.settings.development"
+  COVERAGE_MIN: "70"
+  ENABLE_SECURITY_SCAN: "false"
+  ENABLE_DOCKER_BUILD: "false"
+  ENABLE_STAGING_DEPLOY: "false"
+  ENABLE_PRODUCTION_DEPLOY: "false"
+  ENABLE_FRONTEND_DEPLOY: "false"
+
+default:
+  image: python:3.11-slim
+  interruptible: true
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - .cache/pip
+  before_script:
+    - cd backend
+    - python -m pip install --upgrade pip
+    - pip install -r requirements.txt
+    - pip install flake8 pytest pytest-django pytest-cov
+
+.with_postgres:
+  services:
+    - name: postgres:16-alpine
+      alias: postgres
+  before_script:
+    - cd backend
+    - python -m pip install --upgrade pip
+    - pip install -r requirements.txt
+    - pip install flake8 pytest pytest-django pytest-cov
+    - |
+      python - <<'PY'
+      import os
+      import time
+      import psycopg2
+
+      host = os.environ.get("DB_HOST", "postgres")
+      port = int(os.environ.get("DB_PORT", "5432"))
+      db = os.environ["DB_NAME"]
+      user = os.environ["DB_USER"]
+      password = os.environ["DB_PASSWORD"]
+
+      deadline = time.time() + 60
+      while True:
+          try:
+              conn = psycopg2.connect(host=host, port=port, dbname=db, user=user, password=password)
+              conn.close()
+              print("Postgres is ready")
+              break
+          except Exception as exc:
+              if time.time() > deadline:
+                  raise SystemExit(f"Postgres did not become ready: {exc}")
+              time.sleep(2)
+      PY
+
+backend_quality:
+  stage: quality
+  script:
+    - python -m compileall accounts comments issues common config
+    - flake8 --select=E9,F63,F7,F82 --show-source --statistics accounts comments issues common config
+
+backend_migrate_check:
+  stage: test
+  extends: .with_postgres
+  script:
+    - python manage.py migrate --noinput
+    - python manage.py check
+
+backend_unit_tests:
+  stage: test
+  extends: .with_postgres
+  script:
+    - pytest -q --ds=config.settings.development --create-db accounts/tests/unit comments/tests/unit issues/tests/unit
+
+backend_integration_tests:
+  stage: test
+  extends: .with_postgres
+  script:
+    - pytest -q --ds=config.settings.development --create-db accounts/tests/integration comments/tests/integration issues/tests/integration
+
+backend_coverage:
+  stage: test
+  extends: .with_postgres
+  coverage: '/TOTAL\s+\d+\s+\d+\s+(\d+%)/'
+  script:
+    - pytest --ds=config.settings.development --create-db issues/tests --cov=issues --cov-branch --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=$COVERAGE_MIN
+  artifacts:
+    when: always
+    paths:
+      - backend/coverage.xml
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: backend/coverage.xml
+
+backend_dependency_scan:
+  stage: security
+  needs:
+    - backend_quality
+    - backend_migrate_check
+    - backend_unit_tests
+    - backend_integration_tests
+  rules:
+    - if: '$ENABLE_SECURITY_SCAN == "true"'
+  script:
+    - pip install pip-audit
+    - pip-audit -r requirements.txt
+
+build_backend_image:
+  stage: build
+  image: docker:27
+  services:
+    - name: docker:27-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  before_script: []
+  needs:
+    - backend_quality
+    - backend_migrate_check
+    - backend_unit_tests
+    - backend_integration_tests
+    - backend_coverage
+  rules:
+    - if: '$ENABLE_DOCKER_BUILD == "true" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_TAG)'
+  script:
+    - docker info
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - docker build -t "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHORT_SHA" -f backend/Dockerfile backend
+    - docker push "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHORT_SHA"
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+        docker tag "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHORT_SHA" "$CI_REGISTRY_IMAGE/backend:latest"
+        docker push "$CI_REGISTRY_IMAGE/backend:latest"
+      fi
+    - |
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        docker tag "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHORT_SHA" "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_TAG"
+        docker push "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_TAG"
+      fi
+
+build_frontend_assets:
+  stage: build
+  image: node:20-alpine
+  before_script: []
+  rules:
+    - if: '$ENABLE_FRONTEND_DEPLOY == "true" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_TAG)'
+      exists:
+        - frontend/package.json
+  script:
+    - cd frontend
+    - npm ci
+    - npm run build
+  artifacts:
+    paths:
+      - frontend/dist
+
+deploy_staging:
+  stage: deploy
+  image: python:3.11-alpine
+  before_script:
+    - python -m pip install --upgrade pip
+    - pip install awscli
+  needs:
+    - backend_quality
+    - backend_migrate_check
+    - backend_unit_tests
+    - backend_integration_tests
+    - backend_coverage
+  environment:
+    name: staging
+    url: $BACKEND_STAGING_URL
+  rules:
+    - if: '$ENABLE_STAGING_DEPLOY == "true" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH == "develop")'
+  script:
+    - test -n "$AWS_DEFAULT_REGION"
+    - test -n "$AWS_ACCESS_KEY_ID"
+    - test -n "$AWS_SECRET_ACCESS_KEY"
+    - test -n "$EB_APP_NAME"
+    - test -n "$EB_ENV_STAGING"
+    - test -n "$EB_S3_BUCKET"
+    - test -n "$BACKEND_STAGING_URL"
+    - |
+      python - <<'PY'
+      from pathlib import Path
+      import zipfile
+
+      root = Path("backend")
+      out = Path(f"backend-{__import__('os').environ['CI_COMMIT_SHORT_SHA']}.zip")
+      with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+          for path in root.rglob("*"):
+              if path.is_dir():
+                  continue
+              rel = path.relative_to(root)
+              rel_str = str(rel)
+              if (
+                  "__pycache__" in rel_str
+                  or rel_str.endswith(".pyc")
+                  or ".pytest_cache" in rel_str
+                  or rel_str == ".env"
+                  or rel_str.startswith(".env.")
+                  or rel_str.startswith("logs/")
+              ):
+                  continue
+              zf.write(path, rel_str)
+      PY
+    - aws s3 cp "backend-${CI_COMMIT_SHORT_SHA}.zip" "s3://${EB_S3_BUCKET}/backend-${CI_COMMIT_SHORT_SHA}.zip"
+    - aws elasticbeanstalk create-application-version --application-name "$EB_APP_NAME" --version-label "staging-${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}" --source-bundle S3Bucket="$EB_S3_BUCKET",S3Key="backend-${CI_COMMIT_SHORT_SHA}.zip"
+    - aws elasticbeanstalk update-environment --environment-name "$EB_ENV_STAGING" --version-label "staging-${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}"
+
+deploy_production:
+  stage: deploy
+  image: python:3.11-alpine
+  before_script:
+    - python -m pip install --upgrade pip
+    - pip install awscli
+  needs:
+    - backend_quality
+    - backend_migrate_check
+    - backend_unit_tests
+    - backend_integration_tests
+    - backend_coverage
+  environment:
+    name: production
+    url: $BACKEND_PRODUCTION_URL
+  rules:
+    - if: '$ENABLE_PRODUCTION_DEPLOY == "true" && $CI_COMMIT_TAG'
+      when: manual
+      allow_failure: false
+  script:
+    - test -n "$AWS_DEFAULT_REGION"
+    - test -n "$AWS_ACCESS_KEY_ID"
+    - test -n "$AWS_SECRET_ACCESS_KEY"
+    - test -n "$EB_APP_NAME"
+    - test -n "$EB_ENV_PRODUCTION"
+    - test -n "$EB_S3_BUCKET"
+    - test -n "$BACKEND_PRODUCTION_URL"
+    - |
+      python - <<'PY'
+      from pathlib import Path
+      import zipfile
+
+      root = Path("backend")
+      out = Path(f"backend-{__import__('os').environ['CI_COMMIT_TAG']}.zip")
+      with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+          for path in root.rglob("*"):
+              if path.is_dir():
+                  continue
+              rel = path.relative_to(root)
+              rel_str = str(rel)
+              if (
+                  "__pycache__" in rel_str
+                  or rel_str.endswith(".pyc")
+                  or ".pytest_cache" in rel_str
+                  or rel_str == ".env"
+                  or rel_str.startswith(".env.")
+                  or rel_str.startswith("logs/")
+              ):
+                  continue
+              zf.write(path, rel_str)
+      PY
+    - aws s3 cp "backend-${CI_COMMIT_TAG}.zip" "s3://${EB_S3_BUCKET}/backend-${CI_COMMIT_TAG}.zip"
+    - aws elasticbeanstalk create-application-version --application-name "$EB_APP_NAME" --version-label "prod-${CI_COMMIT_TAG}" --source-bundle S3Bucket="$EB_S3_BUCKET",S3Key="backend-${CI_COMMIT_TAG}.zip"
+    - aws elasticbeanstalk update-environment --environment-name "$EB_ENV_PRODUCTION" --version-label "prod-${CI_COMMIT_TAG}"
+
+deploy_frontend_staging:
+  stage: deploy
+  image: python:3.11-alpine
+  before_script:
+    - python -m pip install --upgrade pip
+    - pip install awscli
+  needs:
+    - job: build_frontend_assets
+      optional: true
+      artifacts: true
+  environment:
+    name: staging-frontend
+    url: $FRONTEND_STAGING_URL
+  rules:
+    - if: '$ENABLE_FRONTEND_DEPLOY == "true" && $ENABLE_STAGING_DEPLOY == "true" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH == "develop")'
+      exists:
+        - frontend/package.json
+  script:
+    - test -n "$AWS_DEFAULT_REGION"
+    - test -n "$AWS_ACCESS_KEY_ID"
+    - test -n "$AWS_SECRET_ACCESS_KEY"
+    - test -n "$S3_BUCKET_STAGING"
+    - test -n "$CF_DISTRIBUTION_ID_STAGING"
+    - test -n "$FRONTEND_STAGING_URL"
+    - aws s3 sync frontend/dist/ "s3://${S3_BUCKET_STAGING}" --delete
+    - aws cloudfront create-invalidation --distribution-id "$CF_DISTRIBUTION_ID_STAGING" --paths "/*"
+
+deploy_frontend_production:
+  stage: deploy
+  image: python:3.11-alpine
+  before_script:
+    - python -m pip install --upgrade pip
+    - pip install awscli
+  needs:
+    - job: build_frontend_assets
+      optional: true
+      artifacts: true
+  environment:
+    name: production-frontend
+    url: $FRONTEND_PRODUCTION_URL
+  rules:
+    - if: '$ENABLE_FRONTEND_DEPLOY == "true" && $ENABLE_PRODUCTION_DEPLOY == "true" && $CI_COMMIT_TAG'
+      when: manual
+      allow_failure: false
+      exists:
+        - frontend/package.json
+  script:
+    - test -n "$AWS_DEFAULT_REGION"
+    - test -n "$AWS_ACCESS_KEY_ID"
+    - test -n "$AWS_SECRET_ACCESS_KEY"
+    - test -n "$S3_BUCKET_PRODUCTION"
+    - test -n "$CF_DISTRIBUTION_ID_PRODUCTION"
+    - test -n "$FRONTEND_PRODUCTION_URL"
+    - aws s3 sync frontend/dist/ "s3://${S3_BUCKET_PRODUCTION}" --delete
+    - aws cloudfront create-invalidation --distribution-id "$CF_DISTRIBUTION_ID_PRODUCTION" --paths "/*"

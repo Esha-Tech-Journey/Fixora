@@ -1,0 +1,9 @@
+[run]
+omit =
+	accounts/models.py
+	*/accounts/models.py
+
+[report]
+omit =
+	accounts/models.py
+	*/accounts/models.py

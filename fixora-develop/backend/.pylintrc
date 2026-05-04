@@ -1,0 +1,105 @@
+[MASTER]
+ignore=migrations,settings,.venv,venv,env,.tox,htmlcov,.pytest_cache
+ignore-patterns=test_.*?\.py,conftest\.py
+jobs=1
+persistent=yes
+suggestion-mode=yes
+unsafe-load-any-extension=no
+
+[MESSAGES CONTROL]
+disable=
+	C0111,  # missing-docstring
+	C0103,  # invalid-name
+	R0903,  # too-few-public-methods
+	R0913,  # too-many-arguments
+	W0212,  # protected-access
+	C0330,  # bad-continuation
+	C0326,  # bad-whitespace
+	R0801,  # duplicate-code
+	W0511,  # fixme
+	C0415,  # import-outside-toplevel
+
+[REPORTS]
+output-format=text
+reports=no
+score=yes
+
+[REFACTORING]
+max-nested-blocks=5
+never-returning-functions=sys.exit
+
+[BASIC]
+argument-naming-style=snake_case
+attr-naming-style=snake_case
+class-attribute-naming-style=any
+class-naming-style=PascalCase
+const-naming-style=UPPER_CASE
+function-naming-style=snake_case
+method-naming-style=snake_case
+module-naming-style=snake_case
+variable-naming-style=snake_case
+
+good-names=i,j,k,ex,Run,_,id,pk
+
+[FORMAT]
+max-line-length=120
+indent-string='    '
+indent-after-paren=4
+
+[LOGGING]
+logging-format-style=old
+logging-modules=logging
+
+[MISCELLANEOUS]
+notes=FIXME,XXX,TODO
+
+[SIMILARITIES]
+ignore-comments=yes
+ignore-docstrings=yes
+ignore-imports=no
+min-similarity-lines=4
+
+[SPELLING]
+spelling-dict=
+
+[STRING]
+check-quote-consistency=no
+
+[TYPECHECK]
+contextmanager-decorators=contextlib.contextmanager
+ignore-mixin-members=yes
+ignored-classes=optparse.Values,thread._local,_thread._local
+
+# Django-specific settings
+generated-members=objects,DoesNotExist,id,pk,_meta,MultipleObjectsReturned
+
+[VARIABLES]
+allow-global-unused-variables=yes
+callbacks=cb_,_cb
+dummy-variables-rgx=_+$|(_[a-zA-Z0-9_]*[a-zA-Z0-9]+?$)|dummy|^ignored_|^unused_
+ignored-argument-names=_.*|^ignored_|^unused_
+
+[CLASSES]
+defining-attr-methods=__init__,__new__,setUp
+exclude-protected=_asdict,_fields,_replace,_source,_make
+valid-classmethod-first-arg=cls
+valid-metaclass-classmethod-first-arg=mcs
+
+[DESIGN]
+max-args=7
+max-attributes=10
+max-bool-expr=5
+max-branches=12
+max-locals=15
+max-parents=7
+max-public-methods=20
+max-returns=6
+max-statements=50
+min-public-methods=0
+
+[IMPORTS]
+allow-wildcard-with-all=no
+analyse-fallback-blocks=no
+
+[EXCEPTIONS]
+overgeneral-exceptions=BaseException,Exception
